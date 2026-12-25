@@ -1,0 +1,20 @@
+const vm=require('vm'), fs=require('fs'), assert=require('node:assert/strict');
+const video=()=>({readyState:2,videoWidth:640,videoHeight:480,currentTime:1,srcObject:null,play:async()=>{},pause(){}});
+const cam=video(), preview=video();let now=1000;let getMedia, policy=true;
+const document={getElementById:id=>id==='cam'?cam:preview,permissionsPolicy:{allowsFeature:()=>policy},createElement:()=>({getContext:()=>({drawImage(){},getImageData(){return {data:new Uint8Array(64*48*4).fill(100)}}})})};
+const c=vm.createContext({document,window:{isSecureContext:true},navigator:{mediaDevices:{getUserMedia:(args)=>getMedia(args)}},DOMException,console,setTimeout,clearTimeout,performance:{now:()=>now},Uint8ClampedArray,Map});
+vm.runInContext(fs.readFileSync(__dirname+'/js/motion.js','utf8')+'\nthis.Motion=Motion',c);
+vm.runInContext(fs.readFileSync(__dirname+'/js/pose.js','utf8')+'\nthis.Pose=Pose',c);
+const {Motion,Pose}=c;
+const mkStream=()=>{let stopped=0;const track={stop(){stopped++},addEventListener(){}};return {getTracks:()=>[track],getVideoTracks:()=>[track],get stopped(){return stopped}}};
+(async()=>{
+ let stream=mkStream();getMedia=async()=>stream;await Motion.startCamera();assert.equal(Motion.ready,true);assert.equal(cam.srcObject,stream);Motion.sample(100,100);assert.equal(Motion.points.length,0);Motion.stopCamera();assert.equal(stream.stopped,1);assert.equal(cam.srcObject,null);assert.equal(Motion.ready,false);
+ getMedia=async()=>{throw new DOMException('denied','NotAllowedError')};await assert.rejects(Motion.startCamera(),{name:'NotAllowedError'});assert.equal(Motion.ready,false);
+ policy=false;await assert.rejects(Motion.startCamera(),{name:'PolicyBlockedError'});policy=true;
+ let n=0;stream=mkStream();getMedia=async()=>{if(++n===1)throw new DOMException('bad constraints','OverconstrainedError');return stream};await Motion.startCamera();assert.equal(n,2);Motion.stopCamera();
+ let resolve;stream=mkStream();getMedia=()=>new Promise(r=>resolve=r);const pending=Motion.startCamera();Motion.stopCamera();resolve(stream);await assert.rejects(pending,{name:'AbortError'});assert.equal(stream.stopped,1);assert.equal(cam.srcObject,null);
+ stream=mkStream();getMedia=async()=>stream;cam.play=async()=>{throw new DOMException('play denied','NotAllowedError')};await assert.rejects(Motion.startCamera(),{name:'NotAllowedError'});assert.equal(stream.stopped,1);assert.equal(Motion.ready,false);cam.play=async()=>{};
+ let inferences=0, finish;Pose.detSingle={estimatePoses:()=>{inferences++;return new Promise(r=>finish=r)}};Pose.ready=true;
+ const first=Pose.update(cam,100,100,1);await Pose.update(cam,100,100,1);assert.equal(inferences,1);Pose.reset();finish([{score:1,keypoints:[{name:'nose',x:10,y:20,score:1}]}]);await first;assert.equal(Pose.people.size,0);now+=100;const second=Pose.update(cam,100,100,2);finish([{score:1,keypoints:[{name:'nose',x:10,y:20,score:1}]}]);await second;assert.equal(Pose.people.size,1);await Pose.update(cam,100,100,2);assert.equal(inferences,2);
+ console.log('PASS: camera success, denial, policy block, fallback constraints, cancellation, playback failure cleanup, one inference at a time, stale-result discard, frame throttling');
+})().catch(e=>{console.error(e);process.exit(1)});

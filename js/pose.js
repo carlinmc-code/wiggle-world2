@@ -10,7 +10,7 @@ const Pose = {
   mode: 'single',                 // 'single' | 'multi'
   ready: false, failed: false, loading: false, multiLoading: false,
   people: new Map(),              // id -> { pts: {name:{x,y,c}}, lastSeen }
-  inferMs: 20, skipFrames: 0, frame: 0,
+  inferMs: 20, inFlight: false, lastInference: -Infinity, generation: 0,
   MIN_C: 0.3, MAX_PEOPLE: 4,
 
   async init(){
@@ -49,10 +49,11 @@ const Pose = {
   },
 
   async setMode(mode){
-    this.mode = mode;
+    this.mode = mode; this.generation++; this.people.clear();
     if (mode === 'multi' && !this.detMulti) await this.enableMulti();
-    this.people.clear();
   },
+
+  reset(){ this.generation++; this.people.clear(); this.lastInference = -Infinity; },
 
   detector(){
     return (this.mode === 'multi' && this.detMulti) ? this.detMulti : this.detSingle;
@@ -60,16 +61,18 @@ const Pose = {
 
   async update(video, W, H, t){
     const det = this.detector();
-    if (!this.ready || !det || !video || video.readyState < 2) return;
-    this.frame++;
-    if (this.skipFrames && this.frame % (this.skipFrames + 1) !== 0) return;
+    if (!this.ready || !det || !video || video.readyState < 2 || this.inFlight) return;
     const t0 = performance.now();
+    const interval = Math.max(this.mode === 'multi' ? 100 : 67, this.inferMs * 1.25);
+    if (t0 - this.lastInference < interval) return;
+    const generation = this.generation, mode = this.mode;
+    this.inFlight = true; this.lastInference = t0;
     let poses;
     try { poses = await det.estimatePoses(video); }
     catch (err){ return; }
+    finally { this.inFlight = false; }
+    if (generation !== this.generation || mode !== this.mode || det !== this.detector()) return;
     this.inferMs = this.inferMs * 0.8 + (performance.now() - t0) * 0.2;
-    // Adapt: multi is heavier; skip frames sooner if this device is slow
-    this.skipFrames = this.inferMs > (this.mode === 'multi' ? 34 : 42) ? 1 : 0;
 
     if (!poses) poses = [];
     const vw = video.videoWidth || 640, vh = video.videoHeight || 480;

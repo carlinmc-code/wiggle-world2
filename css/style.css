@@ -107,3 +107,6 @@ body.setup-visible #settings{bottom:50%;transform:translate(-50%,50%);max-height
 .toolbtn{flex-shrink:0;width:44px;height:44px}
 #hud .divider{margin:0 1px}
 @media(max-width:390px){.dock{flex-wrap:wrap;justify-content:center;border-radius:22px}.card{padding:32px 14px 20px}.bigbtn{padding:13px 22px;font-size:20px}}
+
+/* M001 manual-copy fallback must override the game’s selection lock. */
+section[aria-label="Parent diagnostics"] textarea{user-select:text;-webkit-user-select:text}

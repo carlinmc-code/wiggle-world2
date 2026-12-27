@@ -1,6 +1,6 @@
 'use strict';
 /* Wiggle World - main shell. Wires the UI, runs the loop, and lets the
-   child pick how they show up on screen. v2.3.0 */
+   child pick how they show up on screen. v2.3.1 */
 
 const scenes = [new Ocean(), new Space(), new Jungle(), new Dinos(), new Snow(), new Bees()];
 const AVATAR_CYCLE = ['scene', 'stick', 'smiley', 'none'];
@@ -105,6 +105,7 @@ const directCamera = document.getElementById('directCamera');
 const framed = window.self !== window.top;
 function cameraError(err){
   const name = err?.name || 'Error';
+  recordCameraDiagnostic(name);
   const messages = {
     PolicyBlockedError: 'The launcher does not allow camera access here. Open Wiggle World directly in Safari or use touch mode.',
     NotAllowedError: 'Camera permission was blocked or denied. On iPad, open this game in Safari and allow Camera in the website settings. If restrictions are enabled, check Screen Time.',
@@ -136,7 +137,10 @@ function stopGame(message){
   setupErr.textContent = message || ''; setupErr.style.display = message ? 'block' : 'none';
   directCamera.hidden = !(framed && message);
 }
-Motion.onLost = () => stopGame('Camera disconnected. Tap Play with camera to reconnect, or use touch.');
+Motion.onLost = () => {
+  recordCameraDiagnostic('NotReadableError');
+  stopGame('Camera disconnected. Tap Play with camera to reconnect, or use touch.');
+};
 async function start(touchMode){
   if (running || (starting && !touchMode)) return;
   const token = ++startToken;
@@ -165,7 +169,10 @@ async function start(touchMode){
       if (Pose.ready){
         toast('🪞 Magic mirror ready! Strike a pose!');
         if (load('multi') === '1') setMulti(true, false);
-      } else if (Pose.failed) toast('Avatar tracking unavailable here, sparkles still work!');
+      } else if (Pose.failed) {
+        window.RCDebug?.capture('compatibility','missing_capability','render','medium');
+        toast('Avatar tracking unavailable here, sparkles still work!');
+      }
     });
   }
 }
@@ -211,7 +218,7 @@ document.getElementById('previewBtn').addEventListener('click', async e => {
   if (!Motion.ready || !Motion.stream){ toast('Start camera mode first'); return; }
   const video = document.getElementById('preview');
   video.srcObject = Motion.stream; document.body.classList.add('show-preview'); e.currentTarget.classList.add('on');
-  try { await video.play(); } catch { closePreview(); toast('Camera preview unavailable'); }
+  try { await video.play(); } catch { recordCameraDiagnostic('NotReadableError'); closePreview(); toast('Camera preview unavailable'); }
 });
 const settings = document.getElementById('settings');
 function toggleSettings(){ settings.classList.toggle('open'); showUI(); }
